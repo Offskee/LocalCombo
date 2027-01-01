@@ -1,0 +1,36 @@
+[
+  {
+    "Author": "Team Wrath (unofficial local fork)",
+    "Name": "Local Combo",
+    "InternalName": "LocalCombo",
+    "AssemblyVersion": "1.0.4.2909",
+    "Description": "Condenses combos and mutually exclusive abilities onto a single button - and then some.",
+    "ApplicableVersion": "any",
+    "RepoUrl": "https://github.com/Offskee/LocalCombo",
+    "Tags": [
+      "combo",
+      "wrath",
+      "wrathcombo",
+      "auto",
+      "autorotation",
+      "rotation",
+      "pve",
+      "pvp"
+    ],
+    "DalamudApiLevel": 15,
+    "LoadRequiredState": 0,
+    "LoadSync": false,
+    "CanUnloadAsync": false,
+    "LoadPriority": 0,
+    "IconUrl": "https://s3.puni.sh/media/plugin/60/icon-2bwhkn3zf1f.png",
+    "Punchline": "Condenses combos and mutually exclusive abilities onto a single button - and then some.",
+    "Changelog": "Local Combo build 09, based on Wrath Combo 1.0.4.29.\nThe last two digits of the version are the Local Combo build.\n\nBuild 09 (2026-12-30)\n- PCT: paints missing motifs while the boss can't be targeted, even with Comet or Hammer held\n- PCT: paints Starry Sky first in downtime if Starry Muse is 20 seconds away or less\n\nBuild 08b (2026-12-29)\n- BRD: songs also go out while the boss can't be targeted\n\nBuild 08 (2026-12-29)\n- BRD: the Standard opener no longer skips Raging Strikes, Empyreal Arrow or Iron Jaws\n- BRD: weaves no longer stop while Raging Strikes is ready but can't be used\n- BRD: Army's Paeon is no longer cut short at 4 stacks, which left gaps with no song\n- BRD: songs go out when you're out of range, and leftover Pitch Perfect stacks don't block Mage's Ballad\n\nBuild 07 (2026-12-28)\n- Version number and these notes\n\nBuild 06 (2026-12-28)\n- AST: \"Only Weave\" heals still go out while moving, and one can follow a heal cast\n- /wrath set all and toggle all no longer clear every job. unsetall saves a backup first\n\nBuild 05 (2026-12-28)\n- Healers: cards, weaves and DoTs no longer get stuck while a raidwide is being cast (Handle Detected Raidwides)\n\nBuild 04 (2026-12-27)\n- Settings save once when toggling burst, to stop the game hitching\n\nBuild 03 (2026-12-27)\n- AST: Oracle goes right after the cards and draw, and also while healing\n\nBuild 02 (2026-12-27)\n- AST: Divination goes first in burst. Burst also goes out while healing or moving\n- Healers: Emergency Heal\n- Auto-raise order, and an option to ignore DPS outside your party\n\nBuild 01 (2026-12-27)\n- Renamed to Local Combo\n- AST: fixes to cards, opener, Earthly Star and AoE Divination\n- AST: Use Leftover Healing Cards option",
+    "AcceptsFeedback": true,
+    "DownloadLinkInstall": "https://github.com/Offskee/LocalCombo/releases/download/v1.0.4.2909/LocalCombo.zip",
+    "DownloadLinkUpdate": "https://github.com/Offskee/LocalCombo/releases/download/v1.0.4.2909/LocalCombo.zip",
+    "DownloadLinkTesting": "https://github.com/Offskee/LocalCombo/releases/download/v1.0.4.2909/LocalCombo.zip",
+    "IsHide": false,
+    "IsTestingExclusive": false,
+    "LastUpdate": 1798817870
+  }
+]
