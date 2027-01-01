@@ -5,7 +5,8 @@
 .DESCRIPTION
     Runs on GitHub Actions after a successful build. If the version has no release yet,
     it creates one with the plugin zip. It then points repo.json, the file Dalamud reads,
-    at that release and pushes it to main. A version already in repo.json is left alone.
+    at that release and pushes it to main. A version that is in repo.json and still has
+    its release is left alone. If the release was deleted, it is made again.
 
 .NOTES
     Author: Offskee
@@ -31,13 +32,14 @@ if (Test-Path $FeedFile) {
     $published = @(Get-Content $FeedFile -Raw | ConvertFrom-Json)[0].AssemblyVersion
 }
 
-if ($published -eq $version) {
+$tags = @(gh release list --repo $Repo --limit 200 --json tagName --jq '.[].tagName')
+
+if ($published -eq $version -and $tags -contains $tag) {
     Write-Host "$version is already published. Raise <Version> to release a new build."
 }
 else {
     $manifest = Get-Content $env:MANIFEST -Raw | ConvertFrom-Json -AsHashtable
 
-    $tags = @(gh release list --repo $Repo --limit 200 --json tagName --jq '.[].tagName')
     if ($tags -notcontains $tag) {
         Copy-Item $env:ZIP LocalCombo.zip
         Set-Content notes.txt $manifest.Changelog
