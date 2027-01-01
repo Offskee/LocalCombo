@@ -197,12 +197,12 @@ internal partial class NIN
                                          (!HasKassatsu || IsNotEnabled(Preset.NIN_ST_AdvancedMode_Ninjitsus_Hyosho) && !STSimpleMode || !ActionLearned(HyoshoRanryu)) && //Use kassatsu on it if Hyosho isn't selected.
                                          (TrickDebuff || // Buff Window
                                           !ActionLearned(Suiton) || //Dont Pool because of Suiton not learned yet
-                                          GetCooldownChargeRemainingTime(Ten) < 1 && TrickCD > 18 || // Spend to avoid cap
+                                          GetCooldownChargeRemainingTime(Ten) < 1 && (TrickCD > 18 || TrickBlockedST) || // Spend to avoid cap
                                           !NIN_ST_AdvancedMode_Ninjitsus_Raiton_Pooling && !STSimpleMode || //Dont Pool because of Raiton Option
                                           NIN_ST_AdvancedMode_Ninjitsus_Raiton_Uptime && !InMeleeRange() && GetCooldownChargeRemainingTime(Ten) <= TrickCD - 10); //Uptime option
 
-    internal static bool CanUseKaton => ActionLearned(Katon) && ActionReady(Ten) &&
-                                        (!HasKassatsu || IsNotEnabled(Preset.NIN_AoE_AdvancedMode_Ninjitsus_Goka) && !STSimpleMode) &&
+    internal static bool CanUseKaton => ActionLearned(Katon) && (ActionReady(Ten) || HasKassatsu) && //Kassatsu doesn't need a mudra charge
+                                        (!HasKassatsu || IsNotEnabled(Preset.NIN_AoE_AdvancedMode_Ninjitsus_Goka) && !AoESimpleMode || !ActionLearned(GokaMekkyaku)) && //Use kassatsu on it if Goka isn't selected or learned.
                                         (TrickDebuff || //Buff Window
                                          !ActionLearned(Huton) || //Dont Pool because of Huton not learned yet
                                          GetCooldownChargeRemainingTime(Ten) < 1 || // Spend to avoid cap
@@ -211,18 +211,21 @@ internal partial class NIN
                                          GetCooldownChargeRemainingTime(Ten) <= TrickCD - 10); //Uptime option
 
     internal static bool CanUseDoton => ActionLearned(Doton) && ActionReady(Ten) && DotonStoppedMoving && !JustUsed(Doton, 1) &&
+                                        (!HasKassatsu || !ActionLearned(GokaMekkyaku)) && //Jin Ten turns into Goka under Kassatsu
                                         (!HasDoton || DotonRemaining <= 2) && //No doton down
                                         (TrickDebuff || GetCooldownChargeRemainingTime(Ten) < 3); //Pool for buff window
 
-    internal static bool CanUseSuiton => ActionLearned(Suiton) && ActionReady(Ten) && !LocalPlayer.HasStatus(Buffs.ShadowWalker);
+    internal static bool CanUseSuiton => ActionLearned(Suiton) && ActionReady(Ten) && !LocalPlayer.HasStatus(Buffs.ShadowWalker) &&
+                                         (!TrickBlockedST || TrickDisabledST && IsEnabled(Preset.NIN_ST_AdvancedMode_Meisui) && MeisuiOffCooldown); //Without Trick, only Meisui needs it
 
-    internal static bool CanUseHuton => ActionLearned(Huton) && ActionReady(Ten) && !LocalPlayer.HasStatus(Buffs.ShadowWalker);
+    internal static bool CanUseHuton => ActionLearned(Huton) && ActionReady(Ten) && !LocalPlayer.HasStatus(Buffs.ShadowWalker) &&
+                                        (!TrickBlockedAoE || TrickDisabledAoE && IsEnabled(Preset.NIN_AoE_AdvancedMode_Meisui) && MeisuiOffCooldown); //Without Trick, only Meisui needs it
 
     internal static bool CanUseHyoshoRanryu => ActionLearned(HyoshoRanryu) && HasKassatsu &&
                                                (BuffWindow || IsNotEnabled(Preset.NIN_ST_AdvancedMode_TrickAttack) && !STSimpleMode || KassatsuRemaining < 3);
 
     internal static bool CanUseGokaMekkyaku => ActionLearned(GokaMekkyaku) && HasKassatsu &&
-                                               (BuffWindow || IsNotEnabled(Preset.NIN_ST_AdvancedMode_TrickAttack) && !STSimpleMode || KassatsuRemaining < 3);
+                                               (BuffWindow || TrickDisabledAoE || KassatsuRemaining < 3);
 
     #endregion
 
@@ -250,6 +253,17 @@ internal partial class NIN
     internal static int AoEMugThreshold => NIN_AoE_AdvancedMode_Mug_SubOption == 1 || !InBossEncounter() ? NIN_AoE_AdvancedMode_Mug_Threshold : 0;
     internal static int STTrickThreshold => NIN_ST_AdvancedMode_TrickAttack_SubOption == 1 || !InBossEncounter() ? NIN_ST_AdvancedMode_TrickAttack_Threshold : 0;
     internal static int AoETrickThreshold => NIN_AoE_AdvancedMode_TrickAttack_SubOption == 1 || !InBossEncounter() ? NIN_AoE_AdvancedMode_TrickAttack_Threshold : 0;
+
+    /// <summary> Trick Attack won't be used, as it's turned off (also by holding burst) or the target's HP is under its slider. </summary>
+    /// <remarks> Its cooldown stays at 0 then, which would otherwise look like burst is about to start. </remarks>
+    internal static bool TrickBlockedST => TrickDisabledST || !STSimpleMode && HasBattleTarget() && GetTargetHPPercent() <= STTrickThreshold;
+    /// <inheritdoc cref="TrickBlockedST"/>
+    internal static bool TrickBlockedAoE => TrickDisabledAoE || !AoESimpleMode && HasBattleTarget() && GetTargetHPPercent() <= AoETrickThreshold;
+    internal static bool MugBlockedST => MugDisabledST || !STSimpleMode && HasBattleTarget() && GetTargetHPPercent() <= STMugThreshold;
+    internal static bool MugBlockedAoE => MugDisabledAoE || !AoESimpleMode && HasBattleTarget() && GetTargetHPPercent() <= AoEMugThreshold;
+    internal static bool BunshinDisabledST => IsNotEnabled(Preset.NIN_ST_AdvancedMode_Bunshin) && !STSimpleMode || !ActionLearned(Bunshin);
+    internal static bool BunshinDisabledAoE => IsNotEnabled(Preset.NIN_AoE_AdvancedMode_Bunshin) && !AoESimpleMode || !ActionLearned(Bunshin);
+
     internal static bool BuffWindow => TrickDebuff || MugDebuff && TrickCD >= 30;
     internal static float TrickCD => GetCooldownRemainingTime(OriginalHook(TrickAttack));
     internal static float MugCD => GetCooldownRemainingTime(OriginalHook(Mug));
@@ -280,12 +294,13 @@ internal partial class NIN
     internal static bool CanHellfrogMedium => CanWeave() && gauge.Ninki >= 50 && ActionLearned(HellfrogMedium) && !MudraPhase &&
                                               (!LocalPlayer.HasStatus(Buffs.Higi) || BuffWindow || TrickDisabledAoE);
 
-    internal static bool NinkiPooling => gauge.Ninki >= NinkiPool();
-    internal static int NinkiPool()
+    internal static bool NinkiPoolingST => gauge.Ninki >= NinkiPool(MugBlockedST, BunshinDisabledST);
+    internal static bool NinkiPoolingAoE => gauge.Ninki >= NinkiPool(MugBlockedAoE, BunshinDisabledAoE);
+    internal static int NinkiPool(bool mugBlocked, bool bunshinDisabled)
     {
-        if (MugCD < 5)
+        if (!mugBlocked && MugCD < 5)
             return 60;
-        if (GetCooldownRemainingTime(Bunshin) < 15)
+        if (!bunshinDisabled && GetCooldownRemainingTime(Bunshin) < 15)
             return 85;
         if (TrickDebuff)
             return 50;
@@ -302,15 +317,16 @@ internal partial class NIN
     internal static bool HasShadowWalker => LocalPlayer.HasStatus(Buffs.ShadowWalker) || JustUsed(Suiton, 1) || JustUsed(Huton, 1) || JustUsed(TCJSuiton, 1) || JustUsed(TCJHuton, 1);
     internal static float KassatsuRemaining => LocalPlayer.Status(Buffs.Kassatsu).RemainingTimeOrZero();
     internal static bool CanKassatsu => !MudraPhase && ActionReady(Kassatsu) && CanWeave() &&
-                                        TrickCD < 10 && (HasShadowWalker ||
-                                                         BuffWindow ||
-                                                         TrickDisabledST);
+                                        (TrickCD < 10 && (HasShadowWalker || TrickBlockedST) ||
+                                         BuffWindow ||
+                                         TrickDisabledST);
 
     internal static bool CanKassatsuAoE => !MudraPhase && ActionReady(Kassatsu) && CanWeave() &&
-                                           (TrickCD < 10 && HasShadowWalker ||
+                                           (TrickCD < 10 && (HasShadowWalker || TrickBlockedAoE) ||
                                             BuffWindow ||
                                             TrickDisabledAoE);
 
+    internal static bool MeisuiOffCooldown => ActionLearned(Meisui) && !IsOnCooldown(Meisui);
     internal static bool CanMeisui => !MudraPhase && ActionReady(Meisui) && CanWeave() && HasShadowWalker &&
                                       (BuffWindow || TrickDisabledST);
     internal static bool CanMeisuiAoE => !MudraPhase && ActionReady(Meisui) && CanWeave() && HasShadowWalker &&

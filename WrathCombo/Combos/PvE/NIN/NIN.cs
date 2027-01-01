@@ -61,7 +61,7 @@ internal partial class NIN : Melee
             if (CanMeisui)
                 return NinkiWillOvercap ? OriginalHook(Bhavacakra) : OriginalHook(Meisui);
 
-            if (CanBhavacakra && NinkiPooling)
+            if (CanBhavacakra && NinkiPoolingST)
                 return ActionLearned(Bhavacakra) ? OriginalHook(Bhavacakra) : OriginalHook(HellfrogMedium);
 
             if (CanMugST && CombatEngageDuration().TotalSeconds > 5)
@@ -189,7 +189,7 @@ internal partial class NIN : Melee
                 if (CanMeisuiAoE)
                     return NinkiWillOvercap ? OriginalHook(HellfrogMedium) : OriginalHook(Meisui);
 
-                if (CanHellfrogMedium && NinkiPooling)
+                if (CanHellfrogMedium && NinkiPoolingAoE)
                     return OriginalHook(HellfrogMedium);
 
                 if (CanMugAoE && CombatEngageDuration().TotalSeconds > 5)
@@ -324,7 +324,7 @@ internal partial class NIN : Melee
                         : OriginalHook(Meisui);
 
                 if (IsEnabled(Preset.NIN_ST_AdvancedMode_Bhavacakra) && CanBhavacakra &&
-                    (NinkiPooling || !NIN_ST_AdvancedMode_Bhavacakra_Pooling))
+                    (NinkiPoolingST || !NIN_ST_AdvancedMode_Bhavacakra_Pooling))
                     return ActionLearned(Bhavacakra) ? OriginalHook(Bhavacakra) : OriginalHook(HellfrogMedium);
 
                 if (IsEnabled(Preset.NIN_ST_AdvancedMode_Mug) && CanMugST && CombatEngageDuration().TotalSeconds > 5 &&
@@ -482,7 +482,7 @@ internal partial class NIN : Melee
                         : OriginalHook(Meisui);
 
                 if (IsEnabled(Preset.NIN_AoE_AdvancedMode_HellfrogMedium) && CanHellfrogMedium &&
-                    (NinkiPooling || !NIN_AoE_AdvancedMode_HellfrogMedium_Pooling))
+                    (NinkiPoolingAoE || !NIN_AoE_AdvancedMode_HellfrogMedium_Pooling))
                     return OriginalHook(HellfrogMedium);
 
                 if (IsEnabled(Preset.NIN_AoE_AdvancedMode_Mug) && CanMugAoE && CombatEngageDuration().TotalSeconds > 5 &&
