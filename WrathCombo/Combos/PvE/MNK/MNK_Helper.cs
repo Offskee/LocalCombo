@@ -1,7 +1,9 @@
 using Dalamud.Game.ClientState.JobGauge.Enums;
 using Dalamud.Game.ClientState.JobGauge.Types;
+using Dalamud.Game.ClientState.Objects.Types;
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using WrathCombo.Combos.PvE.ALL;
 using WrathCombo.CustomComboNS;
 using WrathCombo.CustomComboNS.Functions;
@@ -462,14 +464,25 @@ internal partial class MNK
         uint meditation = onAoE ? InspiritedMeditation : SteeledMeditation;
         uint rangeCheck = onAoE ? ArmOfTheDestroyer : Bootshine;
 
-        return ActionLearned(meditation) &&
-               (!InCombat() || NumberOfEnemiesInRange(rangeCheck) < 1) &&
-               Chakra < 5 &&
-               IsOriginal(MasterfulBlitz) &&
+        if (!ActionLearned(meditation) || Chakra >= 5)
+            return false;
+
+        //An untargetable or immune boss standing on top of you doesn't count as something to hit
+        if (InCombat() && EnemiesInRange(rangeCheck).Any(CanBeHit))
+            return false;
+
+        //Downtime: blitzes and replies can't go out either, so they don't hold this back
+        if (!CanBeHit(CurrentTarget))
+            return true;
+
+        return IsOriginal(MasterfulBlitz) &&
                !LocalPlayer.HasStatus(Buffs.RiddleOfFire) &&
                !LocalPlayer.HasStatus(Buffs.WindsRumination) &&
                !LocalPlayer.HasStatus(Buffs.FiresRumination);
     }
+
+    private static bool CanBeHit(IGameObject? enemy) =>
+        enemy is IBattleChara { IsTargetable: true, IsDead: false } chara && !chara.IsInvincible;
 
     private static bool UseChakra(bool onAoE = false)
     {
