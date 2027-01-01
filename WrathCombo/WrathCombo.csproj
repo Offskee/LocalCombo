@@ -77,6 +77,13 @@
         <Content Include="..\res\plugin\wrathcombo.png" Link="images\wrathcombo.png" CopyToOutputDirectory="PreserveNewest" Visible="false" />
     </ItemGroup>
 
+    <!-- Licenses, which have to go along with the built plugin -->
+    <ItemGroup>
+        <Content Include="..\LICENSE" Link="licenses\WrathCombo.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+        <Content Include="..\ECommons\LICENSE.md" Link="licenses\ECommons.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+        <Content Include="..\PunishLib\LICENCE.md" Link="licenses\PunishLib.txt" CopyToOutputDirectory="PreserveNewest" Visible="false" />
+    </ItemGroup>
+
     <!-- Dalamud Packaging -->
     <ItemGroup>
         <PackageReference Include="DalamudPackager" Version="15.0.0" />

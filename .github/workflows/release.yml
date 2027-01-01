@@ -1,0 +1,65 @@
+# Builds Local Combo. When <Version> in WrathCombo.csproj is new, it also publishes
+# a release and updates repo.json, the file Dalamud reads.
+name: Build and release
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['repo.json', '**.md']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Download Dalamud
+        run: |
+          $dir = "$env:APPDATA\XIVLauncher\addon\Hooks\dev"
+          Invoke-WebRequest https://goatcorp.github.io/dalamud-distrib/latest.zip -OutFile dalamud.zip
+          Expand-Archive dalamud.zip $dir -Force
+          Remove-Item dalamud.zip
+
+      - name: Build
+        run: dotnet build WrathCombo/WrathCombo.csproj -c Release -p:Platform=x64
+
+      - name: Find the zip and version
+        id: pack
+        run: |
+          $zip = @(Get-ChildItem WrathCombo/bin -Recurse -Filter latest.zip)
+          if ($zip.Count -ne 1) { throw "Expected one latest.zip, found $($zip.Count)" }
+          $manifest = Join-Path $zip[0].DirectoryName 'LocalCombo.json'
+          $version = (Get-Content $manifest -Raw | ConvertFrom-Json).AssemblyVersion
+          if (-not $version) { throw "No AssemblyVersion in $manifest" }
+          tar -tf $zip[0].FullName
+          "zip=$($zip[0].FullName)" >> $env:GITHUB_OUTPUT
+          "manifest=$manifest" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LocalCombo-${{ steps.pack.outputs.version }}
+          path: ${{ steps.pack.outputs.zip }}
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.pack.outputs.version }}
+          ZIP: ${{ steps.pack.outputs.zip }}
+          MANIFEST: ${{ steps.pack.outputs.manifest }}
+        run: ./.github/scripts/Publish-Release.ps1
