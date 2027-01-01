@@ -402,6 +402,58 @@ internal partial class PCT
     #endregion
     
     #region Motifs
+    /// <summary>
+    ///     Paints missing motifs while there is nothing to hit. Goes before everything else, as a held
+    ///     Comet, Hammer or Star Prism would otherwise be picked first and wait for a target.
+    /// </summary>
+    /// <remarks>
+    ///     Checks that the target can be targeted, as auto-rotation keeps the last target
+    ///     while nothing can be, such as when a boss jumps away.
+    /// </remarks>
+    private static bool TryDowntimeMotif(Combo flags, ref uint actionID)
+    {
+        if (CurrentTarget is { IsTargetable: true, IsDead: false }) return false;
+
+        bool Enabled(Preset st, Preset aoe) => IsSTEnabled(flags, st) || IsAoEEnabled(flags, aoe);
+
+        if (!Enabled(Preset.PCT_ST_AdvancedMode_MotifFeature, Preset.PCT_AoE_AdvancedMode_MotifFeature)) return false;
+
+        if (InCombat()
+            ? !Enabled(Preset.PCT_ST_AdvancedMode_NoTargetMotifs, Preset.PCT_AoE_AdvancedMode_NoTargetMotifs)
+            : !Enabled(Preset.PCT_ST_AdvancedMode_PrePullMotifs, Preset.PCT_AoE_AdvancedMode_PrePullMotifs))
+            return false;
+
+        if (IsMoving() && !LocalPlayer.HasStatus(Role.Buffs.Swiftcast)) return false; //Can't paint on the move
+
+        bool landscape = LandscapeMotifReady && Enabled(Preset.PCT_ST_AdvancedMode_LandscapeMotif, Preset.PCT_AoE_AdvancedMode_LandscapeMotif);
+
+        if (landscape && ScenicCD <= 20) //Burst is close, so this one first
+        {
+            actionID = OriginalHook(LandscapeMotif);
+            return true;
+        }
+
+        if (CreatureMotifReady && Enabled(Preset.PCT_ST_AdvancedMode_CreatureMotif, Preset.PCT_AoE_AdvancedMode_CreatureMotif))
+        {
+            actionID = OriginalHook(CreatureMotif);
+            return true;
+        }
+
+        if (WeaponMotifReady && Enabled(Preset.PCT_ST_AdvancedMode_WeaponMotif, Preset.PCT_AoE_AdvancedMode_WeaponMotif))
+        {
+            actionID = OriginalHook(WeaponMotif);
+            return true;
+        }
+
+        if (landscape)
+        {
+            actionID = OriginalHook(LandscapeMotif);
+            return true;
+        }
+
+        return false;
+    }
+
     private static bool TryDrawMotif(Combo flags, ref uint actionID)
     {
         #region Enables

@@ -9,6 +9,7 @@ using ECommons.GameHelpers;
 using ECommons.Logging;
 using ECommons.Throttlers;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using FFXIVClientStructs.FFXIV.Client.Game.UI;
 using Lumina.Excel.Sheets;
 using System;
 using System.Collections.Generic;
@@ -57,7 +58,27 @@ internal unsafe class AutoRotationController
     public static IGameObject? AutorotHealTarget;
     public static bool AutorotRaidwiding;
     public static int AutorotRaidwides = 0;
+
+    /// Only true while a raidwide action itself is being pressed, as that one shouldn't be replaced by a combo.
+    /// Going by AutorotRaidwiding instead would turn off replacing for everything until the raidwide hits,
+    /// so every card, weave and DoT the combos pick would be pressed as the plain damage spell
+    public static bool PressingRaidwideAction;
     public static bool TankbusterHandled = false;
+
+    /// Someone is at or below the emergency HP%, and a heal is ready for them
+    private static bool _emergencyHeal;
+
+    /// Only burst actions may be used from the damage combos, see WeaveBurstWhileHealing
+    private static bool _burstOnly;
+
+    /// The emergency can be handled by a single target heal
+    private static bool _emergencySTReady;
+
+    /// For combos that should skip anything that isn't a heal while someone is in danger
+    public static bool EmergencyHealActive => _emergencyHeal;
+
+    /// Casts closer than this to finishing are left alone, as cancelling them gains nothing
+    private const float EmergencyMinCastRemaining = 0.5f;
 
     private static Dictionary<Preset, bool> _autoActions => Presets.GetJobAutorots;
 
@@ -130,6 +151,16 @@ internal unsafe class AutoRotationController
             Paused = false;
     }
 
+    private static bool IsInOwnParty(WrathPartyMember x) =>
+        GetPartyMembers().Any(y => y.GameObjectId == x.GameObjectId);
+
+    private static int RezPriority(WrathPartyMember x) => x.GetRole() switch
+    {
+        CombatRole.Healer => 0,
+        CombatRole.Tank => 1,
+        _ => x.RealJob?.GetJob() is Job.SMN or Job.RDM ? 2 : 3,
+    };
+
     static bool CheckRezTarget(WrathPartyMember x) =>
         x.BattleChara is not null &&
         x.BattleChara.IsDead &&
@@ -186,11 +217,14 @@ internal unsafe class AutoRotationController
         if (!cfg.Enabled)
             OverrideTarget = null;
 
+        uint _ = 0;
+
+        // Before the early exit, as that also exits while a damage action is queued
+        UpdateEmergencyHeal(ref _);
+
         // Early exit for all conditions that should prevent autorotation
         if (ShouldSkipAutorotation())
             return;
-
-        uint _ = 0;
 
         // Pre-emptive HoT/Shield for healers
         if (cfg.HealerSettings.PreEmptiveHoT && Player.Job is Job.CNJ or Job.WHM or Job.AST)
@@ -263,6 +297,11 @@ internal unsafe class AutoRotationController
         else if (!needsHeal)
             TimeToHeal = null;
 
+        // Count the delay as already over, so healing carries on until nobody needs it,
+        // instead of going back to damage as soon as everyone is above the emergency HP%
+        if (_emergencyHeal && TimeToHeal is not null)
+            TimeToHeal = DateTime.MinValue;
+
         // Check if any healing action is ready
         bool actCheck = _autoActions.Any(x =>
         {
@@ -306,7 +345,113 @@ internal unsafe class AutoRotationController
             LockedST = false;
         }
 
-        ProcessAutoActions(ref _, canHeal, false);
+        // If only one person is in danger, don't let an AoE heal for everyone else go first
+        bool emergencySTOnly = canHeal && _emergencyHeal && _emergencySTReady &&
+                               HealerTargeting.HealTargets().Count(x => InEmergency(x)) <= 1;
+
+        // Healing would otherwise hold up Divination, the cards and the draw
+        if (canHeal && !_emergencyHeal && Player.Job is Job.AST &&
+            (healTarget is null || GetTargetHPPercent(healTarget) > 50) && GetPartyAvgHPPercent() > 50 &&
+            WeaveBurstWhileHealing(ref _))
+            return;
+
+        ProcessAutoActions(ref _, canHeal, emergencySTOnly);
+    }
+
+    /// Runs the damage combos, but only lets their burst actions through
+    private static bool WeaveBurstWhileHealing(ref uint _)
+    {
+        if (!AST.CanWeaveOrMoving)
+            return false;
+
+        var previousTarget = OverrideTarget;
+        var previousLock = ActionManager.Instance()->AnimationLock;
+
+        _burstOnly = true;
+        try
+        {
+            ProcessAutoActions(ref _, false, false);
+        }
+        finally
+        {
+            _burstOnly = false;
+        }
+
+        if (ActionManager.Instance()->AnimationLock > previousLock || ActionManager.Instance()->QueuedActionId > 0)
+            return true;
+
+        OverrideTarget = previousTarget;
+        return false;
+    }
+
+    private static bool InEmergency(IBattleChara? target) =>
+        target is not null &&
+        GetTargetHPPercent(target, cfg.HealerSettings.IncludeShields) <= cfg.HealerSettings.EmergencyHealHPP;
+
+    /// Pneuma and Macrocosmos also hit enemies, but are used as heals
+    private static bool IsDamageAction(uint actionId) =>
+        actionId is not (SGE.Pneuma or AST.Macrocosmos) &&
+        ActionSheet.TryGetValue(actionId, out var sheet) && sheet.CanTargetHostile;
+
+    /// <summary>
+    ///     Checks if someone needs healing right now, and if so clears the way for it:
+    ///     cancels the current damage cast, and drops any queued damage action.
+    /// </summary>
+    private static void UpdateEmergencyHeal(ref uint _)
+    {
+        if (!cfg.Enabled || !cfg.HealerSettings.EmergencyHeal || Paused ||
+            !Player.Available || Player.Object.IsDead || Player.Mounted || IsOccupied() ||
+            !PartyInCombat() ||
+            !(Player.Object.Role is CombatRole.Healer || (Player.Job is Job.BLU && BLU.HasHealerMimicry)))
+        {
+            _emergencyHeal = false;
+            return;
+        }
+
+        if (!EzThrottler.Throttle("AutorotEmergencyHeal", 50))
+            return;
+
+        bool stEmergency = InEmergency(AutoRotationHelper.GetSingleTarget(cfg.HealerRotationMode));
+        bool aoeEmergency = HealerTargeting.CanAoEHeal() && HealerTargeting.HealTargets().Any(x => InEmergency(x));
+
+        // Without a heal to use, cancelling would only lose damage
+        uint act = _;
+        bool HealReady(bool aoe) => _autoActions.Any(x =>
+        {
+            var attr = x.Key.Attributes();
+            uint original = act;
+            return attr.AutoAction is { IsHeal: true } autoAction && autoAction.IsAoE == aoe &&
+                   ActionReady(AutoRotationHelper.InvokeCombo(x.Key, attr, ref original));
+        });
+
+        _emergencySTReady = stEmergency && HealReady(false);
+
+        if (!_emergencySTReady && !(aoeEmergency && HealReady(true)))
+        {
+            _emergencyHeal = false;
+            return;
+        }
+
+        // Only clear the way once, when the emergency starts. After that only heals get used
+        if (_emergencyHeal)
+            return;
+        _emergencyHeal = true;
+
+        // The pause after a cast is there to let a heal land first, but this is a new problem
+        HealThrottle = 0;
+
+        var actionManager = ActionManager.Instance();
+        if (actionManager->QueuedActionId > 0 && IsDamageAction(actionManager->QueuedActionId))
+            actionManager->QueuedActionId = 0;
+
+        if (Player.Object.IsCasting() &&
+            IsDamageAction(Player.Object.CastActionId) &&
+            Player.Object.TotalCastTime - Player.Object.CurrentCastTime > EmergencyMinCastRemaining &&
+            EzThrottler.Throttle("AutorotEmergencyCancel", 2000))
+        {
+            Svc.Log.Debug($"[EmergencyHeal] Cancelling {Player.Object.CastActionId.ActionName()}");
+            UIState.Instance()->Hotbar.CancelCast();
+        }
     }
 
     public static IEnumerable<uint> TankbusterActions =
@@ -408,7 +553,15 @@ internal unsafe class AutoRotationController
             if (AbleToCast(spell))
             {
                 WouldLikeToGroundTarget = ActionSheet.TryGetValue(spell, out var s) && s.TargetArea;
-                ActionManager.Instance()->UseAction(ActionType.Action, spell);
+                PressingRaidwideAction = true;
+                try
+                {
+                    ActionManager.Instance()->UseAction(ActionType.Action, spell);
+                }
+                finally
+                {
+                    PressingRaidwideAction = false;
+                }
                 WouldLikeToGroundTarget = false;
                 return;
             }
@@ -629,6 +782,12 @@ internal unsafe class AutoRotationController
         {
             deadPeople = deadPeople.Where(x => x.GetRole() is CombatRole.Healer || x.RealJob?.GetJob() is Job.SMN or Job.RDM);
         }
+
+        if (cfg.HealerSettings.AutoRezOutOfParty && cfg.HealerSettings.AutoRezIgnoreOutOfPartyDPS)
+            deadPeople = deadPeople.Where(x => x.GetRole() is not CombatRole.DPS || x.RealJob?.GetJob() is Job.SMN or Job.RDM || IsInOwnParty(x));
+
+        // Healers first, as they can raise the others. Own party first within the same role
+        deadPeople = deadPeople.OrderBy(RezPriority).ThenByDescending(IsInOwnParty);
 
         if (ActionManager.Instance()->QueuedActionId == resSpell)
             ActionManager.Instance()->QueuedActionId = 0;
@@ -920,6 +1079,8 @@ internal unsafe class AutoRotationController
                 OverrideTarget = target ?? OverrideTarget;
                 uint outAct = OriginalHook(InvokeCombo(preset, attributes, ref gameAct, OverrideTarget));
                 if (outAct is All.Cease) return true;
+                if (_burstOnly && !AST.IsBurstAction(outAct))
+                    return false;
                 if (!ActionReady(outAct))
                     return false;
 
@@ -993,6 +1154,9 @@ internal unsafe class AutoRotationController
 
             OverrideTarget = target ?? OverrideTarget;
             var outAct = OriginalHook(InvokeCombo(preset, attributes, ref gameAct, target));
+            if (_burstOnly && !AST.IsBurstAction(outAct))
+                return false;
+
             if (outAct >= All.Items)
             {
                 Svc.Log.Debug($"Using item {outAct.ActionName()}");

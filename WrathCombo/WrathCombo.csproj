@@ -5,7 +5,8 @@
     <PropertyGroup>
         <Authors>Team Wrath</Authors>
         <Company>-</Company>
-        <Version>1.0.4.29</Version>
+        <!-- Wrath Combo 1.0.4.29, Local Combo build 09. Raise the last two digits with every build -->
+        <Version>1.0.4.2909</Version>
         <!-- This is the version that will be used when pushing to the repo.-->
         <Description>XIVCombo for very lazy players</Description>
         <Copyright>Copyleft attick 2021 thanks attick UwU</Copyright>

@@ -47,6 +47,8 @@ public class HealerSettings
     public bool IncludeShields = false;
     public int? AoEHealTargetCount = 2;
     public int HealDelay = 1;
+    public bool EmergencyHeal = true;
+    public int EmergencyHealHPP = 30;
     public bool ManageKardia = false;
     public bool KardiaTanksOnly = false;
     public bool AutoRez = false;
@@ -54,6 +56,7 @@ public class HealerSettings
     public bool AutoRezDPSJobs = false;
     public bool AutoRezDPSJobsHealersOnly = false;
     public bool AutoRezOutOfParty = false;
+    public bool AutoRezIgnoreOutOfPartyDPS = false;
     public bool AutoCleanse = false;
     public bool PreEmptiveHoT = false;
     public bool IncludeNPCs = false;

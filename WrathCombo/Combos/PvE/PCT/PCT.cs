@@ -68,6 +68,10 @@ internal partial class PCT : Caster
 
             const Combo comboFlags = Combo.ST | Combo.Adv;
 
+            //Downtime Motifs
+            if (TryDowntimeMotif(comboFlags, ref actionID))
+                return actionID;
+
             //OGCD Spells
             if (TryOGCDSpells(comboFlags, ref actionID))
                 return actionID;
@@ -147,6 +151,10 @@ internal partial class PCT : Caster
                 return contentAction;
 
             const Combo comboFlags = Combo.AoE | Combo.Adv;
+
+            //Downtime Motifs
+            if (TryDowntimeMotif(comboFlags, ref actionID))
+                return actionID;
 
             //OGCD Spells
             if (TryOGCDSpells(comboFlags, ref actionID))

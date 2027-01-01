@@ -276,6 +276,14 @@ internal partial class BRD
 
         #region Functions
 
+        // Auto-rotation keeps the last target while nothing can be targeted, such as when a boss jumps away
+        bool canHitTarget = BardHasTarget && CurrentTarget is { IsTargetable: true } && InActionRange(OriginalHook(HeavyShot));
+
+        // Songs don't need a target. With nothing to hit and no GCD rolling there is no weave window to wait for,
+        // and waiting for one would let the song run out
+        bool songsNeedNoWeave = !BardHasTarget ||
+                                !canHitTarget && RemainingGCD <= 0 && AnimationLock <= BaseActionQueue;
+
         bool WandererSong()
         {
             if (ActionReady(WanderersMinuet) && !JustSangSong)
@@ -285,9 +293,9 @@ internal partial class BRD
 
                 var canTransition = IsEnabled(Preset.BRD_Hidden_Song_Extension)
                     ? SongTimerInSeconds <= 3
-                    : SongTimerInSeconds <= 12 || gauge.Repertoire == 4;
+                    : SongTimerInSeconds <= 12; // Not earlier at 4 stacks, as that can leave all three songs on cooldown later
 
-                if (SongArmy && (CanWeaveDelayed || !BardHasTarget) && canTransition) //Transition to wanderer as soon as it is ready
+                if (SongArmy && (CanWeaveDelayed || songsNeedNoWeave) && canTransition) //Transition to wanderer as soon as it is ready
                     return true;
             }
             return false;
@@ -295,12 +303,12 @@ internal partial class BRD
 
         bool MagesSong()
         {
-            if (ActionReady(MagesBallad) && !JustSangSong && (CanBardWeave || !BardHasTarget))
+            if (ActionReady(MagesBallad) && !JustSangSong && (CanBardWeave || songsNeedNoWeave))
             {
                 if (SongNone && !ActionReady(WanderersMinuet)) //No song, Use Mages if wanderer is on cd or not aquaired yet
                     return true;
 
-                if (SongWanderer && SongTimerInSeconds <= 3 && gauge.Repertoire == 0) //Swap to mages after wanderer and no pitch perfect to spend
+                if (SongWanderer && SongTimerInSeconds <= 3 && (gauge.Repertoire == 0 || !canHitTarget)) //Swap to mages after wanderer and no pitch perfect to spend, or nothing to spend it on
                     return true;
             }
             return false;
@@ -308,7 +316,7 @@ internal partial class BRD
 
         bool ArmySong()
         {
-            if (ActionReady(ArmysPaeon) && !JustSangSong && (CanBardWeave || !BardHasTarget))
+            if (ActionReady(ArmysPaeon) && !JustSangSong && (CanBardWeave || songsNeedNoWeave))
             {
                 if (SongNone && !ActionReady(MagesBallad) && !ActionReady(WanderersMinuet)) //No song, Use army as last resort
                     return true;
@@ -321,12 +329,35 @@ internal partial class BRD
 
         bool SongChangeEmpyreal()
         {
-            return SongMage && SongTimerInSeconds <= 3 && ActionReady(ArmysPaeon) && ActionReady(EmpyrealArrow) && BardHasTarget && CanBardWeave; // Uses Empyreal before transiitoning to Army if possible
+            return SongMage && SongTimerInSeconds <= 3 && ActionReady(ArmysPaeon) && ActionReady(EmpyrealArrow) && canHitTarget && CanBardWeave; // Uses Empyreal before transiitoning to Army if possible
         }
 
         bool SongChangePitchPerfect()
         {
-            return SongWanderer && SongTimerInSeconds <= 3 && gauge.Repertoire > 0 && BardHasTarget && CanBardWeave; // Dumps the Pitch perfect stacks before transition to mages
+            return SongWanderer && SongTimerInSeconds <= 3 && gauge.Repertoire > 0 && canHitTarget && CanBardWeave; // Dumps the Pitch perfect stacks before transition to mages
+        }
+
+        // Whether to keep the weaves free because the buffs are about to go out. Only if they really can,
+        // otherwise everything below would stop for as long as Raging Strikes sits ready but unused
+        bool BuffsAboutToGoOut()
+        {
+            const float window = 2.7f;
+
+            if (!buffsEnabled || !ragingEnabled || RagingCD > window || GetTargetHPPercent() <= buffsThreshold)
+                return false;
+
+            // These go out on their own, without waiting for a song or each other
+            if (!allBuffsEnabled || !ActionLearned(MagesBallad))
+                return true;
+
+            if (SongNone)
+                return false;
+
+            // Raging Strikes waits for Battle Voice, which waits for Radiant Finale
+            return !ActionLearned(BattleVoice) || LocalPlayer.HasStatus(Buffs.BattleVoice) ||
+                   BattleVoiceCD <= window &&
+                   (!ActionLearned(RadiantFinale) || LocalPlayer.HasStatus(Buffs.RadiantFinale) ||
+                    GetCooldownRemainingTime(RadiantFinale) <= window);
         }
 
         //Bloodletter & Rain of Death Logic
@@ -355,7 +386,7 @@ internal partial class BRD
         #endregion
 
         #region Songs
-        if (songsEnabled && InCombat() && (CanWeave() || !BardHasTarget))
+        if (songsEnabled && InCombat() && (CanWeave() || songsNeedNoWeave))
         {
             if (SongChangePitchPerfect())
             {
@@ -445,7 +476,7 @@ internal partial class BRD
             return true;
         }
 
-        if (CanWeave() && oGCDEnabled && (GetCooldownRemainingTime(RagingStrikes) > 2.7 || !buffsEnabled))
+        if (CanWeave() && oGCDEnabled && !BuffsAboutToGoOut())
         {
             if (ActionReady(EmpyrealArrow))
             {
@@ -850,18 +881,18 @@ internal partial class BRD
             () => BattleVoice, // 7
             () => RefulgentArrowOr(BurstShot), // 8
             () => RadiantFinale, // 9
-            () => RefulgentArrowOr(RagingStrikes), // 10
-            () => BurstShot, // 11
+            () => RagingStrikes, // 10
+            () => RefulgentArrowOr(BurstShot), // 11
             () => RadiantEncore, // 12
             () => Barrage, // 13
             () => RefulgentArrow, // 14
             () => Sidewinder, // 15
             () => ResonantArrow, // 16
-            () => RefulgentArrowOr(EmpyrealArrow), // 17
+            () => EmpyrealArrow, // 17
             () => RefulgentArrowOr(BurstShot), // 18
-            () => BurstShot, // 19
-            () => RefulgentArrowOr(IronJaws), // 20
-            () => BurstShot // 21
+            () => RefulgentArrowOr(BurstShot), // 19
+            () => IronJaws, // 20
+            () => RefulgentArrowOr(BurstShot) // 21
         ];
         public override List<int> DelayedWeaveSteps { get; set; } =
         [

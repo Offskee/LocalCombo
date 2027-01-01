@@ -630,7 +630,7 @@ public static class ActionWatching
                     return false;
                 }
 
-                var disablingReplacingTemp = (mode == ActionManager.UseActionMode.Queue || AutoRotationController.AutorotRaidwiding) && actionId < All.SingleTargetDPS && replacedWith < All.SingleTargetDPS;
+                var disablingReplacingTemp = (mode == ActionManager.UseActionMode.Queue || AutoRotationController.PressingRaidwideAction) && actionId < All.SingleTargetDPS && replacedWith < All.SingleTargetDPS;
                 Svc.Log.Debug($"[EnabledDisable] Disabled for queue: {disablingReplacingTemp} {mode} {actionId.ActionName()} {replacedWith.ActionName()}");
                 if (disablingReplacingTemp) // This is so we can remove queue suppression
                     Service.ActionReplacer.DisableActionReplacingIfRequired(); // It gets re-enabled at the end of sending. 

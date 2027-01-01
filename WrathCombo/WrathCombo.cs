@@ -70,7 +70,7 @@ public sealed partial class WrathCombo : IDalamudPlugin
 
     internal static bool IsAprilFools => DateTime.UtcNow.Day == 1 && DateTime.UtcNow.Month == 4;
 
-    private readonly TextPayload starterMotd = new("[Wrath Message of the Day] ");
+    private readonly TextPayload starterMotd = new("[Local Combo] ");
     private static Job? jobID;
     private static bool EnteringInstancedContent
     {
@@ -240,8 +240,8 @@ public sealed partial class WrathCombo : IDalamudPlugin
                 AutoRotationController.ToggleAutoRotation(!Service.Configuration.RotationConfig.Enabled);
         };
         DtrBarEntry.Tooltip = new SeString(
-        new TextPayload("Left Click to toggle Wrath Combo's Auto-Rotation.\n"),
-        new TextPayload("Right Click to toggle Wrath Combo's UI.\n"),
+        new TextPayload("Left Click to toggle Local Combo's Auto-Rotation.\n"),
+        new TextPayload("Right Click to toggle Local Combo's UI.\n"),
         new TextPayload("Disable this icon in /xlsettings -> Server Info Bar"));
 
         OpenerDtr ??= Svc.DtrBar.Get("Local Combo Opener");
@@ -341,7 +341,7 @@ public sealed partial class WrathCombo : IDalamudPlugin
     }
 
     public const string OptionControlledByIPC =
-        "(being overwritten by another plugin, check the setting in /wrath)";
+        "(being overwritten by another plugin, check the setting in /lcombo)";
 
     private void OnFrameworkUpdate(IFramework framework)
     {
@@ -461,17 +461,13 @@ public sealed partial class WrathCombo : IDalamudPlugin
     {
         try
         {
-            var basicMessage = $"Welcome to WrathCombo v{GetType().Assembly
-                .GetName().Version}!";
-            using var motd =
-                HTTPClient.GetAsync("https://raw.githubusercontent.com/PunishXIV/WrathCombo/main/res/motd.txt").Result;
-            motd.EnsureSuccessStatusCode();
-            var data = motd.Content.ReadAsStringAsync().Result;
+            // Local welcome message; the original fetched Wrath Combo's message from its GitHub
+            var welcomeMessage = $"Welcome to {Name} v{GetType().Assembly.GetName().Version}!";
             List<Payload> payloads =
             [
                 starterMotd,
                 EmphasisItalicPayload.ItalicsOn,
-                string.IsNullOrEmpty(data) ? new TextPayload(basicMessage) : new TextPayload(data.Trim()),
+                new TextPayload(welcomeMessage),
                 EmphasisItalicPayload.ItalicsOff
             ];
 
@@ -484,7 +480,7 @@ public sealed partial class WrathCombo : IDalamudPlugin
 
         catch (Exception ex)
         {
-            Svc.Log.Error(ex, "Unable to retrieve MotD");
+            Svc.Log.Error(ex, "Unable to print welcome message");
         }
     }
 

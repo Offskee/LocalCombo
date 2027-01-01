@@ -47,6 +47,11 @@ public partial class Configuration
     {
         if (_isSaving || SaveQueue.Count == 0) return;
 
+        // Every queued save writes the same, current settings, so only the newest is needed.
+        // Writing each one stalls the game, for example when a command changes many presets at once
+        while (SaveQueue.Count > 1)
+            SaveQueue.Dequeue();
+
         _isSaving = true;
         var (config, trace) = SaveQueue.Dequeue();
 

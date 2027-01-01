@@ -312,9 +312,15 @@ public class HealerSettingsIPCWrapper(HealerSettings settings)
 
     public bool AutoRezRequireSwift => settings.AutoRezRequireSwift;
 
+    public bool AutoRezIgnoreOutOfPartyDPS => settings.AutoRezIgnoreOutOfPartyDPS;
+
     public int? AoEHealTargetCount => settings.AoEHealTargetCount;
 
     public int HealDelay => settings.HealDelay;
+
+    public bool EmergencyHeal => settings.EmergencyHeal;
+
+    public int EmergencyHealHPP => settings.EmergencyHealHPP;
 
     public bool KardiaTanksOnly => settings.KardiaTanksOnly;
 

@@ -126,7 +126,7 @@
 {1}
 
 予期しない挙動や不具合を防ぐため、これらのプラグインを無効にするか、競合する設定を解除することを推奨します。</value></data>
-  <data name="Tooltip_ConflictingWrathSettings" xml:space="preserve"><value>次の Wrath の設定は {0} の設定と競合することが知られています:
+  <data name="Tooltip_ConflictingWrathSettings" xml:space="preserve"><value>次の Local Combo の設定は {0} の設定と競合することが知られています:
 {1}
 
 予期しない挙動や不具合を防ぐため、これらの設定を無効にすることを推奨します。</value></data>
@@ -147,7 +147,7 @@
     そのプラグインと {2} の両方でリターゲットされているアクション:
 {3}</value></data>
   <data name="Warning_UnknownConflictType" xml:space="preserve"><value>不明な競合タイプ:</value></data>
-  <data name="Wrath_Combo" xml:space="preserve"><value>Wrath Combo (JA)</value></data>
+  <data name="Wrath_Combo" xml:space="preserve"><value>Local Combo (JA)</value></data>
   <data name="Button_CollapseSidebar" xml:space="preserve"><value>サイドバーを折りたたむ</value></data>
   <data name="Button_ExpandSidebar" xml:space="preserve"><value>サイドバーを展開</value></data>
   <data name="Button_PvEFeatures" xml:space="preserve"><value>PvE 機能</value></data>

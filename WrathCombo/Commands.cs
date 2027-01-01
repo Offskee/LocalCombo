@@ -9,6 +9,7 @@ using ECommons.Logging;
 using Lumina.Excel.Sheets;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using WrathCombo.API.Enum;
 using WrathCombo.Attributes;
@@ -338,8 +339,22 @@ public partial class WrathCombo
         // Execute the method
         if (target == all)
         {
+            // "set all" and "toggle all" used to clear everything as well
+            if (action != unset)
+            {
+                DuoLog.Error($"'{action} all' does nothing. To turn off every option on every job, use '{Command} unsetall'");
+                return;
+            }
+
+            if (!TryBackupConfig(out var backupPath))
+            {
+                DuoLog.Error("Could not back up your settings, so nothing was unset. See /xllog for the reason");
+                return;
+            }
+
             Service.Configuration.EnabledActions.Clear();
-            DuoLog.Information("All unset");
+            Service.Configuration.Save();
+            DuoLog.Information("All unset. Your settings from before are saved in:\n" + backupPath);
         }
         else
         {
@@ -360,6 +375,28 @@ public partial class WrathCombo
             if (!Service.Configuration.SuppressSetCommands && ctrlText == "")
                 DuoLog.Information(
                     $"{usablePreset.Attributes().Name} {action} {ctrlText}");
+        }
+    }
+
+    /// Saves the current settings, then copies that file into the plugin's own config folder
+    private static bool TryBackupConfig(out string backupPath)
+    {
+        backupPath = "";
+        try
+        {
+            // A loaded debug config must never be written over the real settings
+            if (!Window.Tabs.Debug.DebugConfig)
+                Svc.PluginInterface.SavePluginConfig(Service.Configuration);
+
+            backupPath = Path.Combine(Svc.PluginInterface.GetPluginConfigDirectory(),
+                $"LocalCombo_backup_{DateTime.Now:yyyyMMdd_HHmmss}.json");
+            File.Copy(Svc.PluginInterface.ConfigFile.FullName, backupPath, true);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            Svc.Log.Error(ex, "Could not back up the config");
+            return false;
         }
     }
 
@@ -579,7 +616,7 @@ public partial class WrathCombo
                         return;
                     }
                 default:
-                    DuoLog.Error("Usage: /wrath auto target <damage|healer> <mode>");
+                    DuoLog.Error("Usage: /lcombo auto target <damage|healer> <mode>");
                     return;
             }
         }
@@ -665,7 +702,7 @@ public partial class WrathCombo
                 if (argument[1] == "path")
                 {
                     DuoLog.Information(
-                        $"WrathDebug.txt should have been created at:\n" +
+                        $"LocalComboDebug.txt should have been created at:\n" +
                         $"{DebugFile.GetDebugFilePath()}");
                     return;
                 }

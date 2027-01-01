@@ -3,6 +3,7 @@ using ECommons;
 using ECommons.DalamudServices;
 using ECommons.GameFunctions;
 using System.Linq;
+using WrathCombo.AutoRotation;
 using WrathCombo.Core;
 using WrathCombo.CustomComboNS;
 using WrathCombo.Extensions;
@@ -51,11 +52,14 @@ internal partial class AST : Healer
                 !LocalPlayer.HasStatus(Buffs.Lightspeed))
                 return Lightspeed;
 
-            if (CanWeave() && InCombat())
+            if (CanWeaveOrMoving && InCombat())
             {
-                //Lucid Dreaming
-                if (Role.CanLucidDream(6500))
-                    return Role.LucidDreaming;
+                //Divination, before anything that could delay it
+                if (ActionReady(Divination) && HasBattleTarget() &&
+                    !HasDivination && !LocalPlayer.HasStatus(Buffs.Divining) &&
+                    (GetTargetHPPercent() >= 10 || InBossEncounter()) &&
+                    (WaitGCDs || StandStill))
+                    return Divination;
 
                 //Play Card
                 if (HasDPSCard && ActionLearned(Play1))
@@ -65,16 +69,17 @@ internal partial class AST : Healer
                 if (HasLord && HasBattleTarget() && ActionLearned(MinorArcana))
                     return OriginalHook(MinorArcana);
 
+                //Leftover healing cards, before the draw below replaces them
+                if (TryGetLeftoverCard(replacedActions, out uint leftoverCard))
+                    return leftoverCard;
+
                 //Card Draw
                 if (ActionReady(OriginalHook(AstralDraw)) && HasNoDPSCard)
                     return OriginalHook(AstralDraw);
 
-                //Divination
-                if (ActionReady(Divination) && HasBattleTarget() &&
-                    !HasDivination && !LocalPlayer.HasStatus(Buffs.Divining) &&
-                    (GetTargetHPPercent() >= 10 || InBossEncounter()) &&
-                    StandStill)
-                    return Divination;
+                //Lucid Dreaming
+                if (Role.CanLucidDream(6500))
+                    return Role.LucidDreaming;
 
                 //Earthly Star
                 if (!LocalPlayer.HasStatus(Buffs.EarthlyDominance) &&
@@ -124,15 +129,17 @@ internal partial class AST : Healer
             #endregion
 
             #region OGCDs
-            if (ActionReady(Lightspeed) && IsMoving() &&
+            if (ActionReady(Lightspeed) && InCombat() && IsMoving() &&
                 !LocalPlayer.HasStatus(Buffs.Lightspeed))
                 return Lightspeed;
 
-            if (InCombat() && CanWeave())
+            if (InCombat() && CanWeaveOrMoving)
             {
-                //Lucid Dreaming
-                if (Role.CanLucidDream(6500))
-                    return Role.LucidDreaming;
+                //Divination, before anything that could delay it
+                if (HasBattleTarget() && ActionReady(Divination) && (WaitGCDs || StandStill) &&
+                    !LocalPlayer.HasStatus(Buffs.Divining) && !HasDivination &&
+                    (GetTargetHPPercent() >= 10 || InBossEncounter()))
+                    return Divination;
 
                 //Play Card
                 if (HasDPSCard && ActionLearned(Play1))
@@ -142,15 +149,17 @@ internal partial class AST : Healer
                 if (HasLord && HasBattleTarget() && ActionLearned(MinorArcana))
                     return OriginalHook(MinorArcana);
 
+                //Leftover healing cards, before the draw below replaces them
+                if (TryGetLeftoverCard(actions, out uint leftoverCard))
+                    return leftoverCard;
+
                 //Card Draw
                 if (ActionReady(OriginalHook(AstralDraw)) && HasNoDPSCard)
                     return OriginalHook(AstralDraw);
 
-                //Divination
-                if (HasBattleTarget() && ActionReady(Divination) && StandStill &&
-                    !LocalPlayer.HasStatus(Buffs.Divining) && !HasDivination &&
-                    (GetTargetHPPercent() >= 10 || InBossEncounter()))
-                    return Divination;
+                //Lucid Dreaming
+                if (Role.CanLucidDream(6500))
+                    return Role.LucidDreaming;
 
                 //Earthly Star
                 if (ActionLearned(EarthlyStar) && IsOffCooldown(EarthlyStar) &&
@@ -166,7 +175,7 @@ internal partial class AST : Healer
 
             #region GCDs
 
-            if (ActionReady(Macrocosmos) && StandStill && !InBossEncounter() &&
+            if (ActionReady(Macrocosmos) && InCombat() && StandStill && !InBossEncounter() &&
                 !LocalPlayer.HasStatus(Buffs.Macrocosmos))
                 return Macrocosmos;
 
@@ -229,7 +238,9 @@ internal partial class AST : Healer
             {
                 if (actionID is EarthlyStar && IsEnabled(Preset.AST_ST_DPS_EarthlyStar))
                     return actionID.Retarget(replacedActions,
-                        SimpleTarget.AnyEnemy ?? SimpleTarget.Stack.Allies);
+                        AST_ST_DPS_EarthlyStarSubOption == 1
+                            ? SimpleTarget.Self
+                            : SimpleTarget.HardTarget.IfHostile() ?? SimpleTarget.AnyEnemy ?? SimpleTarget.Stack.Allies);
                 if (actionID is (Balance or Spear) && IsEnabled(Preset.AST_Cards_QuickTargetCards))
                     return actionID.Retarget(replacedActions, CardResolver);
                 return actionID;
@@ -259,11 +270,20 @@ internal partial class AST : Healer
                 (IsNotEnabled(Preset.AST_DPS_LightSpeedHold) || GetRemainingCharges(Lightspeed) >= 2)) //Hold for 2 charges
                 return Lightspeed;
 
-            if (InCombat() && CanWeave())
+            if (InCombat() && CanWeaveOrMoving)
             {
-                //Lucid Dreaming
-                if (IsEnabled(Preset.AST_DPS_Lucid) && Role.CanLucidDream(AST_ST_DPS_LucidDreaming))
-                    return Role.LucidDreaming;
+                //Lightspeed Burst
+                if (IsEnabled(Preset.AST_DPS_LightspeedBurst) && IsEnabled(Preset.AST_DPS_Divination) && ActionReady(Lightspeed) &&
+                    !LocalPlayer.HasStatus(Buffs.Lightspeed) && DivinationCD < 5 && WaitGCDs)
+                    return Lightspeed;
+
+                //Divination, before anything that could delay it
+                if (IsEnabled(Preset.AST_DPS_Divination) && ActionReady(Divination) &&
+                    !HasDivination && HasBattleTarget() &&
+                    !LocalPlayer.HasStatus(Buffs.Divining) &&
+                    GetTargetHPPercent() > divHPThreshold &&
+                    (WaitGCDs || StandStill))
+                    return Divination;
 
                 //Play Card
                 if (IsEnabled(Preset.AST_DPS_AutoPlay) && HasDPSCard && ActionLearned(Play1) &&
@@ -278,23 +298,23 @@ internal partial class AST : Healer
                     (HasDivination || !lordPooling || !ActionLearned(Divination)))
                     return OriginalHook(MinorArcana);
 
+                //Leftover healing cards, before the draw below replaces them
+                if (IsEnabled(Preset.AST_DPS_AutoDraw) && TryGetLeftoverCard(replacedActions, out uint leftoverCard))
+                    return leftoverCard;
+
                 //Card Draw
                 if (IsEnabled(Preset.AST_DPS_AutoDraw) && ActionReady(OriginalHook(AstralDraw)) &&
-                    (HasNoCards || HasNoDPSCard && AST_ST_DPS_OverwriteHealCards))
+                    (HasNoCards || HasNoDPSCard && (AST_ST_DPS_OverwriteHealCards || AST_UseLeftoverCards && BurstRedrawReady)))
                     return OriginalHook(AstralDraw);
 
-                //Lightspeed Burst
-                if (IsEnabled(Preset.AST_DPS_LightspeedBurst) && IsEnabled(Preset.AST_DPS_Divination) && ActionReady(Lightspeed) &&
-                    !LocalPlayer.HasStatus(Buffs.Lightspeed) && DivinationCD < 5 && WaitGCDs)
-                    return Lightspeed;
+                //Oracle, right after the cards and draw. Skipped when it can't hit, so it doesn't hold up what's below
+                if (IsEnabled(Preset.AST_DPS_Oracle) && LocalPlayer.HasStatus(Buffs.Divining) &&
+                    HasBattleTarget() && InActionRange(Oracle))
+                    return Oracle;
 
-                //Divination
-                if (IsEnabled(Preset.AST_DPS_Divination) && ActionReady(Divination) &&
-                    !HasDivination && HasBattleTarget() &&
-                    !LocalPlayer.HasStatus(Buffs.Divining) &&
-                    GetTargetHPPercent() > divHPThreshold &&
-                    (WaitGCDs || StandStill))
-                    return Divination;
+                //Lucid Dreaming
+                if (IsEnabled(Preset.AST_DPS_Lucid) && Role.CanLucidDream(AST_ST_DPS_LucidDreaming))
+                    return Role.LucidDreaming;
 
                 //Earthly Star
                 if (IsEnabled(Preset.AST_ST_DPS_EarthlyStar) && IsOffCooldown(EarthlyStar) &&
@@ -311,11 +331,6 @@ internal partial class AST : Healer
                     GetTargetHPPercent() <= AST_ST_DPS_StellarDetonation_Threshold &&
                     (AST_ST_DPS_StellarDetonation_SubOption == 1 || !InBossEncounter()))
                     return StellarDetonation;
-
-                //Oracle
-                if (IsEnabled(Preset.AST_DPS_Oracle) &&
-                    LocalPlayer.HasStatus(Buffs.Divining))
-                    return Oracle;
             }
             #endregion
 
@@ -370,7 +385,7 @@ internal partial class AST : Healer
             #region Variables
             bool cardPooling = IsEnabled(Preset.AST_AOE_CardPool);
             bool lordPooling = IsEnabled(Preset.AST_AOE_LordPool);
-            int divHPThreshold = AST_ST_DPS_DivinationSubOption == 1 || !InBossEncounter() ? AST_ST_DPS_DivinationOption : 0;
+            int divHPThreshold = AST_AOE_DivinationSubOption == 1 || !InBossEncounter() ? AST_AOE_DivinationOption : 0;
             #endregion
 
             #region Special Content
@@ -396,11 +411,21 @@ internal partial class AST : Healer
                 (IsNotEnabled(Preset.AST_AOE_LightSpeedHold) || GetRemainingCharges(Lightspeed) >= 2))
                 return Lightspeed;
 
-            if (InCombat() && CanWeave())
+            if (InCombat() && CanWeaveOrMoving)
             {
-                //Lucid Dreaming
-                if (IsEnabled(Preset.AST_AOE_Lucid) && Role.CanLucidDream(AST_AOE_LucidDreaming))
-                    return Role.LucidDreaming;
+                //Lightspeed Burst
+                if (IsEnabled(Preset.AST_AOE_LightspeedBurst) && IsEnabled(Preset.AST_AOE_Divination) && ActionReady(Lightspeed) &&
+                    !LocalPlayer.HasStatus(Buffs.Lightspeed) &&
+                    DivinationCD < 5 && WaitGCDs)
+                    return Lightspeed;
+
+                //Divination, before anything that could delay it
+                if (IsEnabled(Preset.AST_AOE_Divination) && ActionReady(Divination) &&
+                    !HasDivination && HasBattleTarget() &&
+                    !LocalPlayer.HasStatus(Buffs.Divining) &&
+                    GetTargetHPPercent() > divHPThreshold &&
+                    (WaitGCDs || StandStill))
+                    return Divination;
 
                 //Play Card
                 if (IsEnabled(Preset.AST_AOE_AutoPlay) && HasDPSCard && ActionLearned(Play1) &&
@@ -415,24 +440,23 @@ internal partial class AST : Healer
                     (HasDivination || !lordPooling || !ActionLearned(Divination)))
                     return OriginalHook(MinorArcana);
 
+                //Leftover healing cards, before the draw below replaces them
+                if (IsEnabled(Preset.AST_AOE_AutoDraw) && TryGetLeftoverCard(actions, out uint leftoverCard))
+                    return leftoverCard;
+
                 //Card Draw
                 if (IsEnabled(Preset.AST_AOE_AutoDraw) && ActionReady(OriginalHook(AstralDraw)) &&
-                    (HasNoCards || HasNoDPSCard && AST_AOE_DPS_OverwriteHealCards))
+                    (HasNoCards || HasNoDPSCard && (AST_AOE_DPS_OverwriteHealCards || AST_UseLeftoverCards && BurstRedrawReady)))
                     return OriginalHook(AstralDraw);
 
-                //Lightspeed Burst
-                if (IsEnabled(Preset.AST_AOE_LightspeedBurst) && IsEnabled(Preset.AST_AOE_Divination) && ActionReady(Lightspeed) &&
-                    !LocalPlayer.HasStatus(Buffs.Lightspeed) &&
-                    DivinationCD < 5 && WaitGCDs)
-                    return Lightspeed;
+                //Oracle, right after the cards and draw. Skipped when it can't hit, so it doesn't hold up what's below
+                if (IsEnabled(Preset.AST_AOE_Oracle) && LocalPlayer.HasStatus(Buffs.Divining) &&
+                    HasBattleTarget() && InActionRange(Oracle))
+                    return Oracle;
 
-                //Divination
-                if (IsEnabled(Preset.AST_AOE_Divination) && ActionReady(Divination) &&
-                    !HasDivination && HasBattleTarget() &&
-                    !LocalPlayer.HasStatus(Buffs.Divining) &&
-                    GetTargetHPPercent() > divHPThreshold &&
-                    (WaitGCDs || StandStill))
-                    return Divination;
+                //Lucid Dreaming
+                if (IsEnabled(Preset.AST_AOE_Lucid) && Role.CanLucidDream(AST_AOE_LucidDreaming))
+                    return Role.LucidDreaming;
 
                 //Earthly Star
                 if (IsEnabled(Preset.AST_AOE_DPS_EarthlyStar) &&
@@ -449,11 +473,6 @@ internal partial class AST : Healer
                     GetTargetHPPercent() <= AST_AOE_DPS_StellarDetonation_Threshold &&
                     (AST_AOE_DPS_StellarDetonation_SubOption == 1 || !InBossEncounter()))
                     return StellarDetonation;
-
-                //Oracle
-                if (IsEnabled(Preset.AST_AOE_Oracle) &&
-                    LocalPlayer.HasStatus(Buffs.Divining))
-                    return Oracle;
             }
             #endregion
 
@@ -491,10 +510,21 @@ internal partial class AST : Healer
             if (!CustomActionHelper.OneButtonRotationChecker(actionID, CustomActionType.SingleTargetHeals, Benefic))
                 return actionID;
 
-            if (ActionReady(OriginalHook(AstralDraw)) && HasNoDPSCard)
+            IGameObject? healTarget = SimpleTarget.Stack.OneButtonHealLogic;
+
+            //First, so nothing delays it
+            if (ActionReady(EssentialDignity) && GetTargetHPPercent(healTarget) <= 30)
+                return EssentialDignity.RetargetIfEnabled(actionID);
+
+            //Leftover healing cards, before the draw below replaces them
+            if (GetTargetHPPercent(healTarget) > 50 && !AutoRotationController.EmergencyHealActive && //Don't delay urgent heals
+                TryGetLeftoverCard([actionID], out uint leftoverCard))
+                return leftoverCard;
+
+            if (ActionReady(OriginalHook(AstralDraw)) && HasNoDPSCard &&
+                GetTargetHPPercent(healTarget) > 30 && !AutoRotationController.EmergencyHealActive)
                 return OriginalHook(AstralDraw);
 
-            IGameObject? healTarget = SimpleTarget.Stack.OneButtonHealLogic;
             bool cleansableTarget =
                 HealRetargeting.RetargetSettingOn && SimpleTarget.Stack.AllyToEsuna is not null ||
                 healTarget.HasCleansableDebuff;
@@ -506,9 +536,6 @@ internal partial class AST : Healer
 
             if (Role.CanLucidDream(6500))
                 return Role.LucidDreaming;
-
-            if (ActionReady(EssentialDignity) && GetTargetHPPercent(healTarget) <= 30)
-                return EssentialDignity.RetargetIfEnabled(actionID);
 
             if (ActionReady(Exaltation) && (healTarget.IsInParty() && healTarget.Role is CombatRole.Tank || !IsInParty()))
                 return Exaltation.RetargetIfEnabled(actionID);
@@ -561,7 +588,14 @@ internal partial class AST : Healer
             if (!CustomActionHelper.OneButtonRotationChecker(actionID, CustomActionType.AoEHeals, Helios))
                 return actionID;
 
-            if (ActionReady(OriginalHook(AstralDraw)) && HasNoDPSCard)
+            //Leftover healing cards, before the draw below replaces them
+            bool urgent = GetPartyAvgHPPercent() <= 50 || AutoRotationController.EmergencyHealActive;
+
+            if (!urgent && TryGetLeftoverCard([actionID], out uint leftoverCard))
+                return leftoverCard;
+
+            //Don't delay urgent heals
+            if (!urgent && ActionReady(OriginalHook(AstralDraw)) && HasNoDPSCard)
                 return OriginalHook(AstralDraw);
 
             if (Role.CanLucidDream(6500))
@@ -668,7 +702,9 @@ internal partial class AST : Healer
         {
             bool nonAspectedMode = AST_AoE_SimpleHeals_AltMode > 0; //(0 or 1 radio values)
 
-            if (!CustomActionHelper.OneButtonRotationChecker(actionID, CustomActionType.AoEHeals, nonAspectedMode ? Helios : AspectedHelios, HeliosConjuction))
+            uint[] replacedActions = nonAspectedMode ? [Helios] : [AspectedHelios, HeliosConjuction];
+
+            if (!CustomActionHelper.OneButtonRotationChecker(actionID, CustomActionType.AoEHeals, replacedActions))
                 return actionID;
 
             //Level check to return helios immediately below 40
@@ -693,7 +729,7 @@ internal partial class AST : Healer
                     : OriginalHook(AspectedHelios);
 
             //Check for Suntouched to finish the combo after Neutral sect regardless of priorities
-            if (IsEnabled(Preset.AST_AoE_Heals_NeutralSect) && LocalPlayer.HasStatus(Buffs.Suntouched) && CanWeave())
+            if (IsEnabled(Preset.AST_AoE_Heals_NeutralSect) && LocalPlayer.HasStatus(Buffs.Suntouched) && CanWeaveHeal)
                 return SunSign;
 
             if (IsEnabled(Preset.AST_AoE_Heals_Lucid) &&

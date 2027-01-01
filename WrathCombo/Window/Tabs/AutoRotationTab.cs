@@ -260,6 +260,18 @@ internal class AutoRotationTab : ConfigWindow
                 cfg.HealerSettings.HealDelay = 0;
             ImGuiComponents.HelpMarker(AutoRotationUI.HelpText_HealDelay);
 
+            changed |= ImGui.Checkbox("Emergency Heal", ref cfg.HealerSettings.EmergencyHeal);
+            ImGuiComponents.HelpMarker(
+                "When a heal target drops to the HP% below, cancels the damage spell you're casting, skips the heal delay, and heals right away.\n" +
+                "Never cancels heals or raises. Won't cancel a cast that's about to finish, or if no heal is ready.\n" +
+                "Needs a healing combo in Auto-Mode. With 2 or more people in danger, AoE heals go first.");
+            if (cfg.HealerSettings.EmergencyHeal)
+            {
+                ImGuiExtensions.Prefix(true);
+                ImGuiEx.SetNextItemWidthScaled(200);
+                changed |= ImGui.SliderInt("Emergency HP% Threshold", ref cfg.HealerSettings.EmergencyHealHPP, 1, 99);
+            }
+
             ImGui.Spacing();
 
             P.UIHelper.ShowIPCControlledIndicatorIfNeeded("AutoRez");
@@ -285,6 +297,14 @@ internal class AutoRotationTab : ConfigWindow
                 P.UIHelper.ShowIPCControlledIndicatorIfNeeded("AutoRezOutOfParty");
                 changed |= P.UIHelper.ShowIPCControlledCheckboxIfNeeded(
                     AutoRotationUI.Checkbox_AutoRezOutOfParty, ref cfg.HealerSettings.AutoRezOutOfParty, "AutoRezOutOfParty");
+
+                if ((bool)P.IPC.GetAutoRotationConfigState(AutoRotationConfigOption.AutoRezOutOfParty)!)
+                {
+                    ImGuiExtensions.Prefix(false);
+                    changed |= ImGui.Checkbox("Ignore DPS Outside Your Party", ref cfg.HealerSettings.AutoRezIgnoreOutOfPartyDPS);
+                    ImGuiComponents.HelpMarker(
+                        "Only raises healers, tanks, Summoners and Red Mages from other groups, to save MP in alliance raids.\nDPS in your own party are still raised.");
+                }
 
                 ImGuiExtensions.Prefix(false);
                 changed |= ImGui.Checkbox(

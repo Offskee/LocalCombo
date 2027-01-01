@@ -98,6 +98,7 @@ internal partial class AST
             AST_ST_DPS_CombustUptime_TwoTarget = new("AST_ST_DPS_CombustUptime_TwoTarget"),
             AST_ST_DPS_OverwriteHealCards = new("AST_ST_DPS_OverwriteHealCards"),
             AST_AOE_DPS_OverwriteHealCards = new("AST_AOE_DPS_OverwriteHealCards"),
+            AST_UseLeftoverCards = new("AST_UseLeftoverCards", true),
             AST_QuickTarget_Manuals = new("AST_QuickTarget_Manuals", true),
             AST_Opener_Potion = new("AST_Opener_Potion"),
             AST_Opener_PrepullBlock = new("AST_Opener_PrepullBlock", true);
@@ -117,11 +118,26 @@ internal partial class AST
             AST_EarthlyStarOptions = new("AST_EarthlyStarOptions");
 
         #endregion
+        /// Shown under several presets, so it needs a unique ID for each
+        private static void DrawLeftoverCardsChoice(Preset preset)
+        {
+            ImGui.PushID((int)preset);
+            DrawAdditionalBoolChoice(AST_UseLeftoverCards, "Use Leftover Healing Cards", "Plays any remaining healing cards shortly before the next draw instead of letting it replace them.\nThe Arrow/The Bole: tank. The Spire/The Ewer: lowest HP ally. Lady of Crowns: only if someone nearby is hurt.\nShared by all Astrologian combos that draw cards.");
+            ImGui.PopID();
+        }
+
         internal static void Draw(Preset preset)
         {
             switch (preset)
             {
                 #region DPS
+                case Preset.AST_ST_Simple_DPS:
+                case Preset.AST_AOE_Simple_DPS:
+                case Preset.AST_Simple_ST_Heals:
+                case Preset.AST_Simple_AoE_Heals:
+                    DrawLeftoverCardsChoice(preset);
+                    break;
+
                 case Preset.AST_ST_DPS_Opener:
                     DrawBossOnlyChoice(AST_ST_DPS_Balance_Content);
                     DrawOpenerPotionChoice(AST_Opener_Potion);
@@ -170,6 +186,7 @@ internal partial class AST
 
                 case Preset.AST_DPS_AutoDraw:
                     DrawAdditionalBoolChoice(AST_ST_DPS_OverwriteHealCards, AST_Config.OverwriteNonDPSCards, AST_Config.WillDrawEvenIfYouHaveHealingCardsRemaining);
+                    DrawLeftoverCardsChoice(preset);
                     break;
 
                 case Preset.AST_ST_DPS_EarthlyStar:
@@ -211,6 +228,7 @@ internal partial class AST
 
                 case Preset.AST_AOE_AutoDraw:
                     DrawAdditionalBoolChoice(AST_AOE_DPS_OverwriteHealCards, AST_Config.OverwriteNonDPSCards, AST_Config.WillDrawEvenIfYouHaveHealingCardsRemaining);
+                    DrawLeftoverCardsChoice(preset);
                     break;
 
                 case Preset.AST_AOE_DPS_EarthlyStar:

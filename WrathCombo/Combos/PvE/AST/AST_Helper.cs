@@ -11,11 +11,13 @@ using System.Collections.Frozen;
 using System.Collections.Generic;
 using System.Linq;
 using ECommons.GameFunctions;
+using WrathCombo.AutoRotation;
 using WrathCombo.Core;
 using WrathCombo.CustomComboNS;
 using WrathCombo.CustomComboNS.Functions;
 using WrathCombo.Data;
 using WrathCombo.Extensions;
+using WrathCombo.Services.IPC_Subscriber;
 using static WrathCombo.Combos.PvE.AST.Config;
 using static WrathCombo.CustomComboNS.Functions.CustomComboFunctions;
 using Status = Dalamud.Game.ClientState.Statuses.IStatus;
@@ -50,6 +52,27 @@ internal partial class AST
     internal static bool HasDivination => LocalPlayer.HasStatus(Buffs.Divination, true) || JustUsed(Divination);
     internal static bool StandStill => TimeStoodStill >= TimeSpan.FromSeconds(3);
     internal static bool WaitGCDs => ActionWatching.NumberOfGcdsUsed >= 10;
+
+    /// Also true while moving with nothing instant to cast. No GCD gets used then, so there's nothing to weave
+    /// between, and waiting for one would hold up the cards and Divination until you stop.
+    internal static bool CanWeaveOrMoving =>
+        CanWeave() ||
+        IsMoving(true) && AnimationLock <= BaseActionQueue &&
+        LocalPlayer is { IsCasting: false } &&
+        !LocalPlayer.HasStatus(Buffs.Lightspeed) &&
+        !LocalPlayer.HasStatus(RoleActions.Magic.Buffs.Swiftcast) &&
+        !(AutoRotationController.cfg is { Enabled: true, OrbwalkerIntegration: true } && OrbwalkerIPC.CanOrbwalk);
+
+    /// For "Only Weave" on heals. Besides the normal weave window, also allows:<br/>
+    /// - moving with no GCD rolling, as nothing can be cast then and there's nothing to delay<br/>
+    /// - one ability after a heal cast. Auto-rotation waits for that heal to land first, which uses up the window,
+    ///   and a slightly late ability costs less than using another GCD to heal
+    internal static bool CanWeaveHeal =>
+        CanWeave() ||
+        RemainingGCD <= 0 && CanWeaveOrMoving ||
+        RemainingGCD > 0 && !HasWeaved() && LocalPlayer is { IsCasting: false } &&
+        AnimationLock <= BaseActionQueue && ActionIsFriendly(ActionWatching.LastSpell);
+
     internal static float DivinationCD => GetCooldownRemainingTime(Divination);
     internal static float LightspeedChargeCD => GetCooldownChargeRemainingTime(Lightspeed);
     #endregion
@@ -118,20 +141,20 @@ internal partial class AST
                 enabled = IsEnabled(Preset.AST_ST_Heals_CelestialIntersection) &&
                           ActionReady(CelestialIntersection) && !healTarget.HasStatus(Buffs.Intersection) &&
                           GetRemainingCharges(CelestialIntersection) > AST_ST_SimpleHeals_CelestialIntersectionCharges &&
-                          (CanWeave() || !AST_ST_SimpleHeals_WeaveIntersection);
+                          (CanWeaveHeal || !AST_ST_SimpleHeals_WeaveIntersection);
                 return AST_ST_SimpleHeals_CelestialIntersection;
             case 1:
                 action = EssentialDignity;
                 enabled = IsEnabled(Preset.AST_ST_Heals_EssentialDignity) &&
                           ActionReady(EssentialDignity) &&
                           (GetRemainingCharges(EssentialDignity) > 1 || IsNotEnabled(Preset.AST_ST_Heals_EssentialDignity_Emergency)) &&
-                          (CanWeave() || !AST_ST_SimpleHeals_WeaveDignity);
+                          (CanWeaveHeal || !AST_ST_SimpleHeals_WeaveDignity);
                 return AST_ST_SimpleHeals_EssentialDignity;
             case 2:
                 action = Exaltation;
                 enabled = IsEnabled(Preset.AST_ST_Heals_Exaltation) &&
                           ActionReady(Exaltation) &&
-                          (CanWeave() || !AST_ST_SimpleHeals_ExaltationOptions[0]) &&
+                          (CanWeaveHeal || !AST_ST_SimpleHeals_ExaltationOptions[0]) &&
                           (tankCheck || !IsInParty() || !AST_ST_SimpleHeals_ExaltationOptions[2]) &&
                           (!InBossEncounter() || !AST_ST_SimpleHeals_ExaltationOptions[1]);
                 return AST_ST_SimpleHeals_Exaltation;
@@ -140,26 +163,26 @@ internal partial class AST
                 enabled = IsEnabled(Preset.AST_ST_Heals_Bole) &&
                           HasBole &&
                           (tankCheck || !IsInParty() || !AST_ST_SimpleHeals_BoleOptions[1]) &&
-                          (CanWeave() || !AST_ST_SimpleHeals_BoleOptions[0]);
+                          (CanWeaveHeal || !AST_ST_SimpleHeals_BoleOptions[0]);
                 return AST_ST_SimpleHeals_Bole;
             case 4:
                 action = Arrow;
                 enabled = IsEnabled(Preset.AST_ST_Heals_Arrow) &&
                           HasArrow &&
                           (tankCheck || !IsInParty() || !AST_ST_SimpleHeals_ArrowOptions[1]) &&
-                          (CanWeave() || !AST_ST_SimpleHeals_ArrowOptions[0]);
+                          (CanWeaveHeal || !AST_ST_SimpleHeals_ArrowOptions[0]);
                 return AST_ST_SimpleHeals_Arrow;
             case 5:
                 action = Ewer;
                 enabled = IsEnabled(Preset.AST_ST_Heals_Ewer) &&
                           HasEwer &&
-                          (CanWeave() || !AST_ST_SimpleHeals_WeaveEwer);
+                          (CanWeaveHeal || !AST_ST_SimpleHeals_WeaveEwer);
                 return AST_ST_SimpleHeals_Ewer;
             case 6:
                 action = Spire;
                 enabled = IsEnabled(Preset.AST_ST_Heals_Spire) &&
                           HasSpire &&
-                          (CanWeave() || !AST_ST_SimpleHeals_WeaveSpire);
+                          (CanWeaveHeal || !AST_ST_SimpleHeals_WeaveSpire);
                 return AST_ST_SimpleHeals_Spire;
             case 7:
                 action = AspectedBenefic;
@@ -173,33 +196,33 @@ internal partial class AST
                 action = CelestialOpposition;
                 enabled = IsEnabled(Preset.AST_ST_Heals_CelestialOpposition) && ActionReady(CelestialOpposition) &&
                             (!AST_ST_SimpleHeals_CelestialOppositionOptions[1] || !InBossEncounter()) &&
-                            (!AST_ST_SimpleHeals_CelestialOppositionOptions[0] || CanWeave());
+                            (!AST_ST_SimpleHeals_CelestialOppositionOptions[0] || CanWeaveHeal);
                 return AST_ST_SimpleHeals_CelestialOpposition;
             case 9:
                 action = CollectiveUnconscious;
                 enabled = IsEnabled(Preset.AST_ST_Heals_CollectiveUnconscious) && ActionReady(CollectiveUnconscious) &&
                           (!AST_ST_SimpleHeals_CollectiveUnconsciousOptions[1] || !InBossEncounter()) &&
-                          (!AST_ST_SimpleHeals_CollectiveUnconsciousOptions[0] || CanWeave());
+                          (!AST_ST_SimpleHeals_CollectiveUnconsciousOptions[0] || CanWeaveHeal);
                 return AST_ST_SimpleHeals_CollectiveUnconscious;
             case 10:
                 action = LadyOfCrown;
                 enabled = IsEnabled(Preset.AST_ST_Heals_SoloLady) && HasLady &&
                           (!AST_ST_SimpleHeals_SoloLadyOptions[1] || !InBossEncounter()) &&
-                          (!AST_ST_SimpleHeals_SoloLadyOptions[0] || CanWeave());
+                          (!AST_ST_SimpleHeals_SoloLadyOptions[0] || CanWeaveHeal);
                 return AST_ST_SimpleHeals_SoloLady;
             
             case 11:
                 action = EssentialDignity;
                 enabled = IsEnabled(Preset.AST_ST_Heals_EssentialDignity_Emergency) &&
                           ActionReady(EssentialDignity) &&
-                          (CanWeave() || !AST_ST_SimpleHeals_WeaveEmergencyED);
+                          (CanWeaveHeal || !AST_ST_SimpleHeals_WeaveEmergencyED);
                 return AST_ST_SimpleHeals_EmergencyED_Threshold;
             
             case 12:
                 action = OriginalHook(NeutralSect);
                 enabled = IsEnabled(Preset.AST_ST_Heals_NeutralSect) && 
                           (!AST_ST_Heals_NeutralSectOptions[1] || !InBossEncounter()) &&
-                          (!AST_ST_Heals_NeutralSectOptions[0] || CanWeave());
+                          (!AST_ST_Heals_NeutralSectOptions[0] || CanWeaveHeal);
                 return AST_ST_Heals_NeutralSect_Threshold;
         
         }
@@ -219,37 +242,37 @@ internal partial class AST
                 action = LadyOfCrown;
                 enabled = IsEnabled(Preset.AST_AoE_Heals_LazyLady) &&
                           ActionReady(MinorArcana) && HasLady &&
-                          (CanWeave() || !AST_AoE_SimpleHeals_WeaveLady);
+                          (CanWeaveHeal || !AST_AoE_SimpleHeals_WeaveLady);
                 return AST_AoE_SimpleHeals_LazyLady;
             case 1:
                 action = CelestialOpposition;
                 enabled = IsEnabled(Preset.AST_AoE_Heals_CelestialOpposition) &&
                           ActionReady(CelestialOpposition) &&
-                          (CanWeave() || !AST_AoE_SimpleHeals_WeaveOpposition);
+                          (CanWeaveHeal || !AST_AoE_SimpleHeals_WeaveOpposition);
                 return AST_AoE_SimpleHeals_CelestialOpposition;
             case 2:
                 action = Horoscope;
                 enabled = IsEnabled(Preset.AST_AoE_Heals_Horoscope) && ActionReady(Horoscope) &&
                           !LocalPlayer.HasStatus(Buffs.Horoscope) && !LocalPlayer.HasStatus(Buffs.HoroscopeHelios) &&
-                          (CanWeave() || !AST_AoE_SimpleHeals_WeaveHoroscope);
+                          (CanWeaveHeal || !AST_AoE_SimpleHeals_WeaveHoroscope);
                 return AST_AoE_SimpleHeals_Horoscope;
             case 3:
                 action = HoroscopeHeal;
                 enabled = IsEnabled(Preset.AST_AoE_Heals_HoroscopeHeal) &&
                           LocalPlayer.HasStatus(Buffs.HoroscopeHelios) &&
-                          (CanWeave() || !AST_AoE_SimpleHeals_WeaveHoroscopeHeal);
+                          (CanWeaveHeal || !AST_AoE_SimpleHeals_WeaveHoroscopeHeal);
                 return AST_AoE_SimpleHeals_HoroscopeHeal;
             case 4:
                 action = NeutralSect;
                 enabled = IsEnabled(Preset.AST_AoE_Heals_NeutralSect) &&
                           ActionReady(OriginalHook(NeutralSect)) &&
-                          (CanWeave() || !AST_AoE_SimpleHeals_WeaveNeutralSect);
+                          (CanWeaveHeal || !AST_AoE_SimpleHeals_WeaveNeutralSect);
                 return AST_AoE_SimpleHeals_NeutralSect;
             case 5:
                 action = StellarDetonation;
                 enabled = IsEnabled(Preset.AST_AoE_Heals_StellarDetonation) && 
                           LocalPlayer.HasStatus(Buffs.GiantDominance) && 
-                          (CanWeave() || !AST_AoE_SimpleHeals_WeaveStellarDetonation);
+                          (CanWeaveHeal || !AST_AoE_SimpleHeals_WeaveStellarDetonation);
                 return AST_AoE_SimpleHeals_StellarDetonation;
             case 6:
                 action = OriginalHook(AspectedHelios);
@@ -268,7 +291,7 @@ internal partial class AST
                 action = CollectiveUnconscious;
                 enabled = IsEnabled(Preset.AST_AoE_Heals_CollectiveUnconscious) &&
                           ActionReady(CollectiveUnconscious) &&
-                          (CanWeave() || !AST_AoE_SimpleHeals_WeaveCollectiveUnconscious);
+                          (CanWeaveHeal || !AST_AoE_SimpleHeals_WeaveCollectiveUnconscious);
                 return AST_AoE_SimpleHeals_CollectiveUnconscious;
         }
 
@@ -342,7 +365,8 @@ internal partial class AST
                 .Where(x => ExistingCardBuffFree(x.BattleChara))
                 .ToList();
 
-            if (party.Count <= 1)
+            // The player is already filtered out above, so only fall back to self if nobody else is eligible
+            if (party.Count == 0)
                 return field = null;
 
             if (TryGetBestCardTarget(out var target))
@@ -425,6 +449,82 @@ internal partial class AST
             }
         }
     }
+
+    #region Leftover Healing Cards
+
+    /// How long before the next draw to start playing leftovers (enough GCDs to weave all three)
+    private const float LeftoverCardWindow = 10f;
+
+    /// The DPS card is gone and the next one can be drawn while Divination is still up
+    internal static bool BurstRedrawReady =>
+        HasDivination && HasNoDPSCard && ActionReady(OriginalHook(AstralDraw));
+
+    /// What auto-rotation can still weave from the damage combos while healing, so burst isn't held up
+    internal static bool IsBurstAction(uint actionId) =>
+        actionId is Lightspeed or Divination or AstralDraw or UmbralDraw or Balance or Spear or LordOfCrowns
+            or Oracle or Arrow or Bole or Spire or Ewer or LadyOfCrown;
+
+    /// <summary>
+    ///     Finds a healing card (or Lady of Crowns) that the next draw would otherwise replace.
+    ///     Arrow/Bole go to the tank, Spire/Ewer to the lowest HP ally, Lady only if someone nearby is hurt.
+    /// </summary>
+    /// <remarks>
+    ///     Goes by the draw's cooldown alone, even while the DPS card is pooled for Divination.
+    ///     Otherwise these would all be left to play between the pooled card and the redraw,
+    ///     pushing the second DPS card late into the Divination window.
+    /// </remarks>
+    internal static bool TryGetLeftoverCard(uint[] replacedActions, out uint action)
+    {
+        action = 0;
+
+        if (!AST_UseLeftoverCards || !InCombat() ||
+            !ActionLearned(AstralDraw) ||
+            GetCooldownRemainingTime(OriginalHook(AstralDraw)) > LeftoverCardWindow)
+            return false;
+
+        // Getting the second DPS card into Divination is worth more than anything still held here
+        if (BurstRedrawReady)
+            return false;
+
+        if (HasArrow || HasBole)
+        {
+            var card = HasArrow ? Arrow : Bole;
+            action = card.Retarget(replacedActions, LeftoverTankTarget(card) ?? SimpleTarget.Self);
+            return true;
+        }
+
+        if (HasSpire || HasEwer)
+        {
+            var card = HasSpire ? Spire : Ewer;
+            action = card.Retarget(replacedActions,
+                SimpleTarget.LowestHPPAlly.IfMissingHP().IfInSightInRangeCanUseOn(card) ??
+                LeftoverTankTarget(card) ?? SimpleTarget.Self);
+            return true;
+        }
+
+        if (HasLady && ActionLearned(MinorArcana) &&
+            GetPartyMembers().Any(x => x.BattleChara is { IsDead: false } ally &&
+                                       GetTargetHPPercent(ally) <= 95 && IsInRange(ally, 20f)))
+        {
+            action = LadyOfCrown;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// The tank currently being attacked by your target if possible, otherwise any living tank
+    private static IGameObject? LeftoverTankTarget(uint card)
+    {
+        IGameObject? targetsTarget = SimpleTarget.TargetsTarget;
+        if (targetsTarget.IsInParty() && targetsTarget.Role is CombatRole.Tank &&
+            targetsTarget.IfAlive().IfInSightInRangeCanUseOn(card) is { } currentTank)
+            return currentTank;
+
+        return SimpleTarget.AnyLivingTank.IfInSightInRangeCanUseOn(card);
+    }
+
+    #endregion
 
     #region Static Priority Data
 
@@ -526,8 +626,8 @@ internal partial class AST
             if (!ActionReady(Divination))
                 return false;
 
-            if (!ActionReady(Balance))
-                return true;
+            if (DrawnDPSCard is not CardType.Balance)
+                return false;
 
             if (!ActionReady(LordOfCrowns))
                 return false;
